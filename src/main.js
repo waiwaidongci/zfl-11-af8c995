@@ -18,6 +18,7 @@ function loadState() {
   return {
     filter: "all",
     keyword: "",
+    selectedCustomerId: null,
     customers: [
       {
         id: crypto.randomUUID(),
@@ -52,6 +53,10 @@ function render() {
   const due = state.customers.filter((customer) => isDueSoon(customer.nextDate) && customer.status !== "won").length;
   const active = state.customers.filter((customer) => ["new", "talking"].includes(customer.status)).length;
   const won = state.customers.filter((customer) => customer.status === "won").length;
+
+  const selectedCustomer = state.selectedCustomerId
+    ? state.customers.find((c) => c.id === state.selectedCustomerId)
+    : null;
 
   app.innerHTML = `
     <main class="shell">
@@ -93,6 +98,8 @@ function render() {
           </div>
         </section>
       </section>
+
+      ${selectedCustomer ? renderDrawer(selectedCustomer) : ""}
     </main>
   `;
 
@@ -106,8 +113,9 @@ function renderStatusOptions(selected) {
 }
 
 function renderCustomer(customer) {
+  const isSelected = state.selectedCustomerId === customer.id;
   return `
-    <article class="customer-card">
+    <article class="customer-card ${isSelected ? "selected" : ""}" data-view="${customer.id}">
       <div class="card-top">
         <div>
           <h3>${escapeHtml(customer.name)}</h3>
@@ -126,6 +134,31 @@ function renderCustomer(customer) {
         <button class="ghost" data-delete="${customer.id}">删除</button>
       </div>
     </article>
+  `;
+}
+
+function renderDrawer(customer) {
+  return `
+    <div class="drawer-overlay" data-close-drawer></div>
+    <aside class="drawer">
+      <div class="drawer-header">
+        <h2>客户详情</h2>
+        <button class="ghost" data-close-drawer>关闭</button>
+      </div>
+      <form class="form drawer-form" id="detail-form" data-id="${customer.id}">
+        <label>客户名称<input name="name" required value="${escapeHtml(customer.name)}"></label>
+        <label>联系人<input name="contact" required value="${escapeHtml(customer.contact)}"></label>
+        <label>需求摘要<textarea name="need" required>${escapeHtml(customer.need)}</textarea></label>
+        <label>预算范围<input name="budget" value="${escapeHtml(customer.budget || "")}"></label>
+        <label>跟进状态<select name="status">${renderStatusOptions(customer.status)}</select></label>
+        <label>下次联系日期<input name="nextDate" type="date" required value="${customer.nextDate}"></label>
+        <label>备注<textarea name="note">${escapeHtml(customer.note || "")}</textarea></label>
+        <div class="drawer-actions">
+          <button class="ghost" type="button" data-close-drawer>取消</button>
+          <button class="primary" type="submit">保存修改</button>
+        </div>
+      </form>
+    </aside>
   `;
 }
 
@@ -175,6 +208,44 @@ function bindEvents() {
     render();
   });
 
+  document.querySelectorAll("[data-view]").forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("[data-status]") || event.target.closest("[data-delete]")) return;
+      state.selectedCustomerId = card.dataset.view;
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-close-drawer]").forEach((el) => {
+    el.addEventListener("click", () => {
+      state.selectedCustomerId = null;
+      saveState();
+      render();
+    });
+  });
+
+  const detailForm = document.querySelector("#detail-form");
+  if (detailForm) {
+    detailForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(event.target));
+      const customerId = event.target.dataset.id;
+      const customer = state.customers.find((item) => item.id === customerId);
+      if (customer) {
+        customer.name = data.name.trim();
+        customer.contact = data.contact.trim();
+        customer.need = data.need.trim();
+        customer.budget = data.budget.trim();
+        customer.status = data.status;
+        customer.nextDate = data.nextDate;
+        customer.note = data.note.trim();
+      }
+      saveState();
+      render();
+    });
+  }
+
   document.querySelectorAll("[data-status]").forEach((select) => {
     select.addEventListener("change", () => {
       const customer = state.customers.find((item) => item.id === select.dataset.status);
@@ -186,7 +257,11 @@ function bindEvents() {
 
   document.querySelectorAll("[data-delete]").forEach((button) => {
     button.addEventListener("click", () => {
-      state.customers = state.customers.filter((customer) => customer.id !== button.dataset.delete);
+      const id = button.dataset.delete;
+      state.customers = state.customers.filter((customer) => customer.id !== id);
+      if (state.selectedCustomerId === id) {
+        state.selectedCustomerId = null;
+      }
       saveState();
       render();
     });
